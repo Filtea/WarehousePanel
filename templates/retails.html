@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-cn">
+<head>
+    <meta charset="UTF-8">
+    <title>销售数据仪表盘</title>
+    <style>
+        body { font-family: sans-serif; margin: 2em; }
+        table { border-collapse: collapse; width: 50%; margin-top: 1em; }
+        th, td { border: 1px solid #dddddd; text-align: left; padding: 8px; }
+        th { background-color: #f2f2f2; }
+        h1, h2 { text-align: center; }
+        .total { font-weight: bold; }
+        a { display: block; text-align: center; margin-top: 1em; }
+    </style>
+</head>
+<body>
+
+    <h1>销售数据仪表盘</h1>
+    <h2>{{ start_date }} - {{ end_date }}</h2>
+
+    <table>
+        <thead>
+            <tr>
+                <th>日期</th>
+                <th>销售额</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for item in sales_data %}
+            <tr>
+                <td>{{ item.date }}</td>
+                <td>{{ "{:,.2f}".format(item.sales) }} 元</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+        <tfoot>
+            <tr class="total">
+                <td>总计</td>
+                <td>{{ "{:,.2f}".format(total_sales) }} 元</td>
+            </tr>
+        </tfoot>
+    </table>
+    
+    <a href="/">返回首页</a>
+
+</body>
+</html>

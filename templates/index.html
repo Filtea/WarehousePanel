@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>销售数据仪表盘 - 智能销售分析平台</title>
+    <script src="static/js/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; margin: 0; padding: 0; background-color: #f5f5f5; }
+        .navbar { background: #343a40; color: white; padding: 1rem; display: flex; justify-content: space-between; align-items: center; }
+        .nav-brand { display: flex; align-items: center; }
+        .nav-logo { font-size: 1.5rem; margin-right: 0.5rem; }
+        .nav-title { font-size: 1.2rem; font-weight: bold; }
+        .nav-menu { display: flex; gap: 1rem; }
+        .nav-link { color: white; text-decoration: none; padding: 0.5rem 1rem; border-radius: 4px; }
+        .nav-link.active, .nav-link:hover { background: #495057; }
+        .container { max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
+        .status-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+        .status-card { background: white; padding: 1.5rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); text-align: center; }
+        .status-value { font-size: 2rem; font-weight: bold; color: #007bff; margin: 0.5rem 0; }
+        .quick-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+        .quick-stat { background: white; padding: 1rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); text-align: center; }
+        .value { font-size: 1.5rem; font-weight: bold; color: #28a745; }
+        .strategy-section { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 2rem; }
+        .charts-container { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 2rem; margin-bottom: 2rem; }
+        .chart-card { background: white; padding: 1.5rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        .data-table { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: 0.75rem; text-align: left; border-bottom: 1px solid #dee2e6; }
+        th { background-color: #f8f9fa; font-weight: 600; }
+        .strategy-btn { background: #007bff; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; }
+        .strategy-btn:hover { background: #0056b3; }
+    </style>
+</head>
+<body>
+    <!-- 顶部导航栏 -->
+    <nav class="navbar">
+        <div class="nav-brand">
+            <div class="nav-logo">📊</div>
+            <span class="nav-title">销售数据仪表盘</span>
+        </div>
+        <div class="nav-menu">
+            <a href="/kucunsS" class="nav-link">sS策略</a>
+            <a href="/kucunQr" class="nav-link">Qr策略</a>
+            <a href="/kucunDP" class="nav-link">DP策略</a>
+            <a href="/kucunHM" class="nav-link">HS策略</a>
+            <a href="/retails" class="nav-link">详细数据</a>
+        </div>
+    </nav>
+
+    <div class="container">
+        <!-- 关键指标卡片 -->
+        <section id="dashboard" class="status-cards">
+            <div class="status-card">
+                <h3>📊 总销售额</h3>
+                <div class="status-value" id="total-sales">{{ "{:,.0f}".format(sales_data|sum(attribute='sales')) if sales_data else 0 }}</div>
+                <p>元</p>
+            </div>
+            <div class="status-card">
+                <h3>📅 销售天数</h3>
+                <div class="status-value" id="total-days">{{ sales_data|length if sales_data else 0 }}</div>
+                <p>天</p>
+            </div>
+            <div class="status-card">
+                <h3>📈 日均销售</h3>
+                <div class="status-value" id="avg-daily-sales">
+                    {{ "{:,.0f}".format((sales_data|sum(attribute='sales') / sales_data|length)|round) if sales_data else 0 }}
+                </div>
+                <p>元/天</p>
+            </div>
+            <div class="status-card">
+                <h3>🎯 最高销售</h3>
+                <div class="status-value" id="max-sales">
+                    {{ "{:,.0f}".format(sales_data|map(attribute='sales')|max) if sales_data else 0 }}
+                </div>
+                <p>元</p>
+            </div>
+        </section>
+        
+        <!-- 快速统计面板 -->
+        <section class="quick-stats">
+            <div class="quick-stat">
+                <h4>本月销售</h4>
+                <div class="value" id="month-sales">-</div>
+            </div>
+            <div class="quick-stat">
+                <h4>本周销售</h4>
+                <div class="value" id="week-sales">-</div>
+            </div>
+            <div class="quick-stat">
+                <h4>昨日销售</h4>
+                <div class="value" id="yesterday-sales">
+                    {{ "{:,.0f}".format(sales_data[-1]['sales']) if sales_data else 0 }}
+                </div>
+            </div>
+            <div class="quick-stat">
+                <h4>增长趋势</h4>
+                <div class="value" id="growth-trend">📈</div>
+            </div>
+        </section>
+
+        <!-- 数据可视化图表 -->
+        <section class="charts-container">
+            <div class="chart-card">
+                <h3>📉 每日销售趋势</h3>
+                <canvas id="salesChart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>📊 月度销售对比</h3>
+                <canvas id="monthlyChart"></canvas>
+            </div>
+        </section>
+        
+        <!-- 库存策略管理 -->
+        <section class="strategy-section">
+            <h3>📦 库存策略管理</h3>
+            <p>选择不同的库存策略来优化您的库存管理和成本控制</p>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 1.5rem; margin-top: 1.5rem;">
+                <div style="border: 1px solid #dee2e6; border-radius: 8px; padding: 1.5rem; background: #f8f9fa;">
+                    <h4 style="color: #007bff; margin-bottom: 1rem;">📈 (s,S) 策略</h4>
+                    <p style="margin-bottom: 1rem; color: #666;">当库存降至s水平时，订货至S水平。适用于需求变化较大的情况。</p>
+                    <ul style="margin-bottom: 1.5rem; color: #666;">
+                        <li>灵活的补货量</li>
+                        <li>适应需求波动</li>
+                        <li>降低缺货风险</li>
+                    </ul>
+                    <a href="/kucunsS" class="strategy-btn">查看 (s,S) 策略</a>
+                </div>
+                <div style="border: 1px solid #dee2e6; border-radius: 8px; padding: 1.5rem; background: #f8f9fa;">
+                    <h4 style="color: #28a745; margin-bottom: 1rem;">📊 (Q,r) 策略</h4>
+                    <p style="margin-bottom: 1rem; color: #666;">当库存降至r水平时，固定订货Q件。适用于需求相对稳定的情况。</p>
+                    <ul style="margin-bottom: 1.5rem; color: #666;">
+                        <li>固定订货批量</li>
+                        <li>简化采购流程</li>
+                        <li>降低订货成本</li>
+                    </ul>
+                    <a href="/kucunQr" class="strategy-btn" style="background: #28a745;">查看 (Q,r) 策略</a>
+                </div>
+                <div style="border: 1px solid #dee2e6; border-radius: 8px; padding: 1.5rem; background: #f8f9fa;">
+                    <h4 style="color: #6f42c1; margin-bottom: 1rem;">🧮 动态规划(DP)策略</h4>
+                    <p style="margin-bottom: 1rem; color: #666;">根据当前库存状态和未来需求预测，计算最优订货决策。适用于复杂多变的需求场景。</p>
+                    <ul style="margin-bottom: 1.5rem; color: #666;">
+                        <li>智能决策算法</li>
+                        <li>全局成本最优化</li>
+                        <li>自适应库存管理</li>
+                    </ul>
+                    <a href="/kucunDP" class="strategy-btn" style="background: #6f42c1;">查看动态规划策略</a>
+                </div>
+                <div style="border: 1px solid #dee2e6; border-radius: 8px; padding: 1.5rem; background: #f8f9fa;">
+                    <h4 style="color: #fd7e14; margin-bottom: 1rem;">🎵 和声搜索(HS)策略</h4>
+                    <p style="margin-bottom: 1rem; color: #666;">基于和声搜索元启发式算法优化订货决策。适用于非线性约束下的复杂库存问题。</p>
+                    <ul style="margin-bottom: 1.5rem; color: #666;">
+                        <li>群体智能优化</li>
+                        <li>平衡多种成本因素</li>
+                        <li>季节性自适应调整</li>
+                    </ul>
+                    <a href="/kucunHM" class="strategy-btn" style="background: #fd7e14;">查看和声搜索策略</a>
+                </div>
+            </div>
+        </section>
+        
+        <!-- 数据概览表格 -->
+        <section class="data-table">
+            <h3>📋 最近销售记录</h3>
+            <table>
+                <thead>
+                    <tr>
+                        <th>日期</th>
+                        <th>销售额</th>
+                        <th>同比增长</th>
+                        <th>状态</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in sales_data[-10:] %}
+                    <tr>
+                        <td>{{ item.date }}</td>
+                        <td>{{ "{:,.2f}".format(item.sales) }} 元</td>
+                        <td>{{ "+{:.1f}%".format((item.sales - 900) / 900 * 100) }}</td>
+                        <td>{{ "🟢 正常" if item.sales > 800 else "🟡 偏低" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            <div style="margin-top: 1rem;">
+                <a href="/retails" class="strategy-btn">查看完整销售数据</a>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // 初始化图表
+        document.addEventListener('DOMContentLoaded', function() {
+            // 销售趋势图
+            const salesData = {{ sales_data|tojson if sales_data else '[]' }};
+            
+            if (salesData.length > 0) {
+                // 每日销售趋势图
+                const ctx1 = document.getElementById('salesChart').getContext('2d');
+                new Chart(ctx1, {
+                    type: 'line',
+                    data: {
+                        labels: salesData.slice(-30).map(item => item.date.substring(5)),
+                        datasets: [{
+                            label: '每日销售额',
+                            data: salesData.slice(-30).map(item => item.sales),
+                            borderColor: '#007bff',
+                            backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                title: {
+                                    display: true,
+                                    text: '销售额 (元)'
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // 月度销售对比图
+                const monthlyData = calculateMonthlyData(salesData);
+                const ctx2 = document.getElementById('monthlyChart').getContext('2d');
+                new Chart(ctx2, {
+                    type: 'bar',
+                    data: {
+                        labels: Object.keys(monthlyData),
+                        datasets: [{
+                            label: '月度销售额',
+                            data: Object.values(monthlyData),
+                            backgroundColor: 'rgba(40, 167, 69, 0.8)',
+                            borderColor: '#28a745',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                title: {
+                                    display: true,
+                                    text: '销售额 (元)'
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // 更新快速统计
+                updateQuickStats(salesData);
+            }
+        });
+
+        function calculateMonthlyData(data) {
+            const monthly = {};
+            data.forEach(item => {
+                const month = item.date.substring(0, 7);
+                monthly[month] = (monthly[month] || 0) + item.sales;
+            });
+            return monthly;
+        }
+
+        function updateQuickStats(data) {
+            const now = new Date();
+            const currentMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+            const currentWeek = getWeekRange(now);
+            
+            // 本月销售
+            const monthSales = data
+                .filter(item => item.date.startsWith(currentMonth))
+                .reduce((sum, item) => sum + item.sales, 0);
+            document.getElementById('month-sales').textContent = monthSales.toLocaleString();
+            
+            // 本周销售（简化计算）
+            const weekSales = data.slice(-7).reduce((sum, item) => sum + item.sales, 0);
+            document.getElementById('week-sales').textContent = weekSales.toLocaleString();
+        }
+
+        function getWeekRange(date) {
+            // 简化的周计算
+            return {
+                start: new Date(date.getTime() - 6 * 24 * 60 * 60 * 1000),
+                end: date
+            };
+        }
+    </script>
+</body>
+</html>

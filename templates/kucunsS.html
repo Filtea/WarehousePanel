@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>库存管理 - (s,S)策略</title>
+    <script src="static/js/chart.js"></script>
+    <style>
+        body { font-family: sans-serif; margin: 0; padding: 0; background-color: #f5f5f5; padding-top: 80px; }
+        .navbar { 
+            position: fixed; 
+            top: 0; 
+            left: 0; 
+            right: 0; 
+            background: rgba(52, 58, 64, 0.95); 
+            backdrop-filter: blur(10px);
+            color: white; 
+            padding: 1rem 2rem; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            z-index: 1000;
+        }
+        .nav-brand { display: flex; align-items: center; }
+        .nav-logo { font-size: 1.5rem; margin-right: 0.5rem; }
+        .nav-title { font-size: 1.2rem; font-weight: bold; }
+        .nav-actions { display: flex; gap: 0.5rem; align-items: center; }
+        .nav-btn { background: #007bff; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; text-decoration: none; }
+        .nav-btn:hover { background: #0056b3; }
+        .container { 
+            max-width: 95%; 
+            width: 95%; 
+            margin: 2rem auto; 
+            padding: 0 2rem; 
+        }
+        .status-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 2rem; }
+        .status-card { background: white; padding: 1.5rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); text-align: center; }
+        .status-value { font-size: 2rem; font-weight: bold; color: #007bff; margin: 0.5rem 0; }
+        .status-normal { color: #28a745; }
+        .status-danger { color: #dc3545; }
+        .strategy-section { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 2rem; }
+        .param-group { display: flex; gap: 2rem; margin-bottom: 1rem; align-items: center; flex-wrap: wrap; }
+        .param-item { display: flex; align-items: center; gap: 0.5rem; }
+        .param-input { padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px; width: 100px; }
+        .btn { background: #007bff; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; }
+        .btn:hover { background: #0056b3; }
+        .btn:disabled { background: #6c757d; cursor: not-allowed; }
+        .charts-container { 
+            display: grid; 
+            grid-template-columns: 1fr; 
+            gap: 3rem; 
+            margin-bottom: 2rem; 
+            width: 100%;
+        }
+        .chart-card { 
+            background: white; 
+            padding: 2rem; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1); 
+            width: 100%;
+            min-height: 500px;
+        }
+        .chart-card h3 {
+            margin-top: 0;
+            margin-bottom: 1.5rem;
+            font-size: 1.3rem;
+            color: #333;
+        }
+        .chart-card canvas {
+            width: 100% !important;
+            height: 450px !important;
+        }
+        .data-table { 
+            background: white; 
+            padding: 2rem; 
+            border-radius: 8px; 
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1); 
+            width: 100%;
+        }
+        table { width: 100%; border-collapse: collapse; }
+        .table-container { max-height: 400px; overflow-y: auto; }
+        th, td { padding: 0.75rem; text-align: left; border-bottom: 1px solid #dee2e6; }
+        th { background-color: #f8f9fa; font-weight: 600; position: sticky; top: 0; }
+        .loading { text-align: center; padding: 2rem; color: #666; }
+        .error { color: #dc3545; background: #f8d7da; padding: 1rem; border-radius: 4px; margin: 1rem 0; }
+        .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; margin-top: 1rem; }
+        .stat-item { background: #f8f9fa; padding: 1rem; border-radius: 6px; text-align: center; }
+        .stat-value { font-size: 1.5rem; font-weight: bold; color: #007bff; }
+        @media (max-width: 1200px) {
+            .container { 
+                max-width: 98%; 
+                width: 98%; 
+                padding: 0 1rem; 
+            }
+        }
+        @media (max-width: 768px) {
+            .container { 
+                max-width: 100%; 
+                width: 100%; 
+                padding: 0 0.5rem; 
+            }
+            .param-group { flex-direction: column; align-items: flex-start; }
+            .chart-card {
+                padding: 1rem;
+                min-height: 400px;
+            }
+            .chart-card canvas {
+                height: 350px !important;
+            }
+            .charts-container {
+                gap: 2rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 隐藏整个页面，直到数据加载完成 -->
+    <div id="page-content" style="visibility: hidden;">
+        <nav class="navbar">
+            <div class="nav-brand">
+                <div class="nav-logo">📦</div>
+                <span class="nav-title">库存管理 - (s,S)策略</span>
+            </div>
+            <div class="nav-actions">
+                <button class="nav-btn" onclick="refreshData()">🔄 刷新</button>
+                <a href="/" class="nav-btn">首页</a>
+            </div>
+        </nav>
+
+        <div class="container">
+            <!-- 关键指标 -->
+            <section class="status-cards">
+                <div class="status-card">
+                    <h3>📦 当前库存</h3>
+                    <div class="status-value" id="current-stock">-</div>
+                    <p>件</p>
+                </div>
+                <div class="status-card">
+                    <h3>⚡ 库存状态</h3>
+                    <div class="status-value" id="stock-status">正常</div>
+                    <p id="last-update">-</p>
+                </div>
+                <div class="status-card">
+                    <h3>⚠️ 订货点 (s)</h3>
+                    <div class="status-value" id="reorder-point">500</div>
+                    <p>件</p>
+                </div>
+                <div class="status-card">
+                    <h3>📈 订货至水平 (S)</h3>
+                    <div class="status-value" id="order-up-to">2000</div>
+                    <p>件</p>
+                </div>
+                <div class="status-card">
+                    <h3>⏱️ 订货提前期</h3>
+                    <div class="status-value" id="lead-time-display">3</div>
+                    <p>天</p>
+                </div>
+            </section>
+            
+            <!-- (s,S)策略参数设置 -->
+            <section class="strategy-section">
+                <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1rem;">
+                    <h3 style="margin: 0;">📋 (s,S)策略参数设置</h3>
+                    <p id="sync-status" style="color: #28a745; display: none; margin: 0; padding: 0.5rem 1rem; background-color: #d4edda; border-radius: 4px; border: 1px solid #c3e6cb; font-size: 0.9rem;">参数已同步到CSV文件 ✓</p>
+                </div>
+                <div class="param-group">
+                    <div class="param-item">
+                        <label>初始库存:</label>
+                        <input type="number" id="initial-stock" class="param-input" value="" min="0" onchange="syncParamToCSV('initial_stock', this.value)">
+                        <span>件</span>
+                    </div>
+                    <div class="param-item">
+                        <label>订货点 (s):</label>
+                        <input type="number" id="s-param" class="param-input" value="500" min="0" onchange="syncParamToCSV('s_param', this.value)">
+                        <span>件</span>
+                    </div>
+                    <div class="param-item">
+                        <label>订货至水平 (S):</label>
+                        <input type="number" id="S-param" class="param-input" value="2000" min="0" onchange="syncParamToCSV('S_param', this.value)">
+                        <span>件</span>
+                    </div>
+                    <div class="param-item">
+                        <label>订货提前期:</label>
+                        <input type="number" id="lead-time" class="param-input" value="3" min="0" onchange="syncParamToCSV('lead_time', this.value)">
+                        <span>天</span>
+                    </div>
+                    <div class="param-item">
+                        <label>库存维持成本:</label>
+                        <input type="number" id="holding-cost-rate" class="param-input" value="0.5" min="0" step="0.1" onchange="syncParamToCSV('holding_cost_rate', this.value)">
+                        <span>元/件/天</span>
+                    </div>
+                    <div class="param-item">
+                        <label>每次订货成本:</label>
+                        <input type="number" id="order-cost" class="param-input" value="50" min="0" onchange="syncParamToCSV('order_cost', this.value)">
+                        <span>元</span>
+                    </div>
+                    <!-- 添加缺货成本输入框 -->
+                    <div class="param-item">
+                        <label>缺货成本:</label>
+                        <input type="number" id="shortage-cost" class="param-input" value="50" min="0" step="0.1" onchange="syncParamToCSV('shortage_cost', this.value)">
+                        <span>元/件/天</span>
+                    </div>
+                    <div class="param-item">
+                        <button class="btn" id="update-btn" onclick="updateStrategy()">应用参数</button>
+                    </div>
+                    <div class="param-item">
+                        <button class="btn" id="auto-eoq-btn" style="background-color: #28a745;" onclick="calculateEOQParams()">自动设置(EOQ)</button>
+                    </div>
+                </div>
+                <p><strong>策略说明:</strong> 当库存降至s时，订货至S水平，订单在提前期后到达。系统将计算库存维持成本和订货成本。</p>
+                
+                <!-- 统计信息 -->
+                <div class="stats-grid">
+                    <div class="stat-item">
+                        <h4>订货次数</h4>
+                        <div class="stat-value" id="total-reorders">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>总订货量</h4>
+            
+                        <div class="stat-value" id="total-reorder-quantity">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>平均库存</h4>
+                        <div class="stat-value" id="avg-stock">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>总库存成本</h4>
+                        <div class="stat-value" id="total-holding-cost">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>总订货成本</h4>
+                        <div class="stat-value" id="total-order-cost">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>总缺货成本</h4>
+                        <div class="stat-value" id="total-shortage-cost">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>总成本</h4>
+                        <div class="stat-value" id="total-cost">-</div>
+                    </div>
+                    <div class="stat-item">
+                        <h4>缺货次数</h4>
+                        <div class="stat-value" id="shortage-days">-</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 图表展示 -->
+            <section class="charts-container">
+                <div class="chart-card">
+                    <h3>📈 库存变化趋势（全年）</h3>
+                    <canvas id="stockChart"></canvas>
+                </div>
+                <div class="chart-card">
+                    <h3>📊 销售量与订货量（全年）</h3>
+                    <canvas id="orderChart"></canvas>
+                </div>
+            </section>
+            
+            <!-- 数据表格 -->
+            <section class="data-table">
+                <h3>📋 库存数据详情（最近30天）</h3>
+                <div id="loading" class="loading">正在加载数据...</div>
+                <div id="error-message" class="error" style="display: none;"></div>
+                <div class="table-container">
+                    <table id="data-table" style="display: none;">
+                        <thead>
+                            <tr>
+                                <th>日期</th>
+                                <th>期初库存</th>
+                                <th>销售量</th>
+                                <th>订货量</th>
+                                <th>到货量</th>
+                                <th>期末库存</th>
+                                <th>在途订单</th>
+                                <th>库存成本</th>
+                                <th>订货成本</th>
+                                <th>状态</th>
+                            </tr>
+                        </thead>
+                        <tbody id="table-body">
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </div>
+    </div>
+    
+    <!-- 加载中提示，将在数据加载完成后隐藏 -->
+    <div id="initial-loading" style="position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: flex; justify-content: center; align-items: center; background-color: #f5f5f5; z-index: 2000;">
+        <div style="text-align: center;">
+            <div style="font-size: 24px; margin-bottom: 20px;">数据加载中...</div>
+            <div style="width: 50px; height: 50px; border: 5px solid #ddd; border-top: 5px solid #007bff; border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto;"></div>
+        </div>
+    </div>
+
+    <style>
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .small {
+            font-size: 0.8em;
+        }
+        .text-muted {
+            color: #6c757d;
+        }
+    </style>
+
+    <script>
+        let stockChart = null;
+        let orderChart = null;
+        let inventoryData = [];
+        let isInitialDataLoaded = false;
+        
+        // 初始化
+        document.addEventListener('DOMContentLoaded', async function() {
+            try {
+                // 首先获取参数和初始库存，等两者都加载完毕后再显示页面
+                await Promise.all([
+                    loadParameters(),
+                    fetchInitialStock()
+                ]);
+                
+                // 标记初始数据已加载
+                isInitialDataLoaded = true;
+                
+                // 加载库存数据
+                await loadInventoryData();
+                
+                // 所有数据加载完成后，显示页面并隐藏加载提示
+                document.getElementById('page-content').style.visibility = 'visible';
+                document.getElementById('initial-loading').style.display = 'none';
+            } catch (error) {
+                console.error('初始化时出错:', error);
+                showError('加载数据失败: ' + error.message);
+                document.getElementById('initial-loading').style.display = 'none';
+            }
+        });
+        
+        // 获取初始库存值
+        async function fetchInitialStock() {
+            try {
+                const csvResponse = await fetch('/api/strategy-data?strategy_type=ss');
+                const csvData = await csvResponse.json();
+                
+                if (csvData.error) {
+                    console.error('获取初始库存值失败:', csvData.error);
+                    return;
+                }
+                
+                // 如果有数据，获取第一行的库存值
+                if (csvData.length > 0 && csvData[0].inventory) {
+                    const initialStockFromCSV = parseInt(csvData[0].inventory);
+                    document.getElementById('initial-stock').value = initialStockFromCSV;
+                }
+            } catch (error) {
+                console.error('获取初始库存值失败:', error);
+            }
+        }
+        
+        // 加载参数
+        async function loadParameters() {
+            try {
+                const response = await fetch('/api/strategy-params?strategy_type=ss');
+                const params = await response.json();
+                
+                // 设置参数输入框的值
+                document.getElementById('s-param').value = params.s_param;
+                document.getElementById('S-param').value = params.S_param;
+                document.getElementById('lead-time').value = params.lead_time;
+                document.getElementById('holding-cost-rate').value = params.holding_cost_rate;
+                document.getElementById('order-cost').value = params.order_cost;
+                document.getElementById('shortage-cost').value = params.shortage_cost; // 新增缺货成本
+            } catch (error) {
+                console.error('加载参数失败:', error);
+            }
+        }
+        
+        // 加载库存数据
+        async function loadInventoryData() {
+            try {
+                // 只有在初始数据已加载的情况下才继续
+                if (!isInitialDataLoaded) {
+                    await Promise.all([
+                        loadParameters(),
+                        fetchInitialStock()
+                    ]);
+                    isInitialDataLoaded = true;
+                }
+                
+                // 继续加载库存策略数据
+                const initialStock = document.getElementById('initial-stock').value;
+                const sParam = document.getElementById('s-param').value;
+                const SParam = document.getElementById('S-param').value;
+                const leadTime = document.getElementById('lead-time').value;
+                const holdingCostRate = document.getElementById('holding-cost-rate').value;
+                const orderCost = document.getElementById('order-cost').value;
+                const shortageCost = document.getElementById('shortage-cost').value; // 新增缺货成本
+                
+                showLoading(true);
+                const response = await fetch(`/api/inventory-strategy?strategy_type=ss&initial_stock=${initialStock}&s_param=${sParam}&S_param=${SParam}&lead_time=${leadTime}&holding_cost_rate=${holdingCostRate}&order_cost=${orderCost}&shortage_cost=${shortageCost}&data_file=sales_datasS.csv`);
+                const data = await response.json();
+                
+                if (data.error) {
+                    showError(data.error);
+                    return;
+                }
+                
+                inventoryData = data.inventory_data;
+                updateDisplay(data.statistics);
+                showLoading(false);
+                document.getElementById('data-table').style.display = 'table';
+            } catch (error) {
+                console.error('加载库存数据失败:', error);
+                showError('数据加载失败，请重试');
+                showLoading(false);
+            }
+        }
+        
+        // 参数修改时同步到CSV文件
+        async function syncParamToCSV(paramName, paramValue) {
+            try {
+                // 显示同步状态
+                const syncStatus = document.getElementById('sync-status');
+                syncStatus.textContent = "正在同步参数...";
+                syncStatus.style.color = "#ffc107";
+                syncStatus.style.display = "block";
+                
+                // 对于初始库存的特殊处理
+                if (paramName === 'initial_stock') {
+                    // 验证初始库存值
+                    const initialStock = parseInt(paramValue);
+                    if (isNaN(initialStock) || initialStock <= 0) {
+                        syncStatus.textContent = "错误: 初始库存必须大于0";
+                        syncStatus.style.color = "#dc3545";
+                        return;
+                    }
+                }
+                
+                // 将参数值更新到后端存储
+                const response = await fetch('/api/sync-param', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        strategy_type: 'ss',
+                        param_name: paramName,
+                        param_value: paramValue
+                    })
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    // 成功时显示确认消息
+                    syncStatus.textContent = "参数已同步到CSV文件 ✓";
+                    syncStatus.style.color = "#28a745";
+                    
+                    // 重新加载数据以反映新参数
+                    await loadInventoryData();
+                    
+                    // 3秒后隐藏消息
+                    setTimeout(() => {
+                        syncStatus.style.display = "none";
+                    }, 3000);
+                } else {
+                    // 错误处理
+                    syncStatus.textContent = "参数同步失败: " + (result.error || "未知错误");
+                    syncStatus.style.color = "#dc3545";
+                }
+            } catch (error) {
+                console.error('同步参数时出错:', error);
+                const syncStatus = document.getElementById('sync-status');
+                syncStatus.textContent = "参数同步失败: " + error.message;
+                syncStatus.style.color = "#dc3545";
+                syncStatus.style.display = "block";
+            }
+        }
+        
+        // 更新显示
+        function updateDisplay(statistics) {
+            updateStatusCards(statistics);
+            updateStats(statistics);
+            updateCharts();
+            updateTable();
+        }
+        
+        // 更新状态卡片
+        function updateStatusCards(statistics) {
+            document.getElementById('current-stock').textContent = statistics.current_stock;
+            document.getElementById('stock-status').textContent = statistics.current_stock <= statistics.s_param ? '需要订货' : '正常';
+            document.getElementById('stock-status').className = 
+                statistics.current_stock <= statistics.s_param ? 'status-value status-danger' : 'status-value status-normal';
+            document.getElementById('last-update').textContent = `更新: ${statistics.last_update}`;
+            document.getElementById('reorder-point').textContent = statistics.s_param;
+            document.getElementById('order-up-to').textContent = statistics.S_param;
+            document.getElementById('lead-time-display').textContent = statistics.lead_time;
+        }
+        
+        // 更新统计信息
+        function updateStats(statistics) {
+            document.getElementById('total-reorders').textContent = statistics.total_reorders;
+            document.getElementById('total-reorder-quantity').textContent = statistics.total_reorder_quantity;
+            document.getElementById('avg-stock').textContent = statistics.avg_stock;
+            
+            // 移除在途订单的显示
+            // const lastItem = inventoryData[inventoryData.length - 1];
+            // document.getElementById('in-transit').textContent = lastItem ? lastItem.inTransit : 0;
+            
+            // 显示成本信息 - 移除"元"后缀
+            document.getElementById('total-holding-cost').textContent = statistics.total_holding_cost ? statistics.total_holding_cost : '-';
+            document.getElementById('total-order-cost').textContent = statistics.total_order_cost ? statistics.total_order_cost : '-';
+            document.getElementById('total-shortage-cost').textContent = statistics.total_shortage_cost ? statistics.total_shortage_cost : '0.00';
+            document.getElementById('total-cost').textContent = statistics.total_cost ? statistics.total_cost : '-';
+            document.getElementById('shortage-days').textContent = statistics.shortage_days || 0; // 显示缺货次数
+        }
+        
+        // 更新图表
+        function updateCharts() {
+            const dates = inventoryData.map(item => item.date);
+            const stocks = inventoryData.map(item => item.endStock);
+            const sales = inventoryData.map(item => item.sales);
+            const reorders = inventoryData.map(item => item.reorder);
+            const inTransit = inventoryData.map(item => item.inTransit);
+            const sParam = parseInt(document.getElementById('s-param').value);
+            const SParam = parseInt(document.getElementById('S-param').value);
+            
+            // 销毁现有图表
+            if (stockChart) stockChart.destroy();
+            if (orderChart) orderChart.destroy();
+            
+            // 库存趋势图（全年数据）
+            const ctx1 = document.getElementById('stockChart').getContext('2d');
+            stockChart = new Chart(ctx1, {
+                type: 'line',
+                data: {
+                    labels: dates,
+                    datasets: [{
+                        label: '期末库存',
+                        data: stocks,
+                        borderColor: '#007bff',
+                        backgroundColor: 'rgba(0, 123, 255, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        pointRadius: 1,
+                        borderWidth: 2
+                    }, {
+                        label: '在途订单',
+                        data: inTransit,
+                        borderColor: '#ffc107',
+                        backgroundColor: 'rgba(255, 193, 7, 0.1)',
+                        tension: 0.4,
+                        fill: true,
+                        pointRadius: 1,
+                        borderWidth: 2
+                    }, {
+                        label: '订货点 (s)',
+                        data: new Array(dates.length).fill(sParam),
+                        borderColor: '#dc3545',
+                        borderDash: [5, 5],
+                        fill: false,
+                        pointRadius: 0,
+                        borderWidth: 2
+                    }, {
+                        label: '订货至水平 (S)',
+                        data: new Array(dates.length).fill(SParam),
+                        borderColor: '#28a745',
+                        borderDash: [5, 5],
+                        fill: false,
+                        pointRadius: 0,
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'index'
+                    },
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                usePointStyle: true,
+                                padding: 20
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: '库存量 (件)',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: '日期',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                maxTicksLimit: 15
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)'
+                            }
+                        }
+                    }
+                }
+            });
+            
+            // 销售量与订货量图（全年数据）
+            const ctx2 = document.getElementById('orderChart').getContext('2d');
+            orderChart = new Chart(ctx2, {
+                type: 'bar',
+                data: {
+                    labels: dates,
+                    datasets: [{
+                        label: '销售量',
+                        data: sales,
+                        backgroundColor: 'rgba(220, 53, 69, 0.7)',
+                        borderColor: '#dc3545',
+                        borderWidth: 1
+                    }, {
+                        label: '订货量',
+                        data: reorders,
+                        backgroundColor: 'rgba(40, 167, 69, 0.7)',
+                        borderColor: '#28a745',
+                        borderWidth: 1
+                    }, {
+                        label: '到货量',
+                        data: inventoryData.map(item => item.delivery),
+                        backgroundColor: 'rgba(255, 193, 7, 0.7)',
+                        borderColor: '#ffc107',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            labels: {
+                                usePointStyle: true,
+                                padding: 20
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            title: {
+                                display: true,
+                                text: '数量 (件)',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: '日期',
+                                font: {
+                                    size: 14
+                                }
+                            },
+                            ticks: {
+                                maxTicksLimit: 15
+                            },
+                            grid: {
+                                color: 'rgba(0,0,0,0.1)'
+                            }
+                        }
+                    }
+                }
+            });
+        }
+        
+        // 更新表格
+        function updateTable() {
+            const tbody = document.getElementById('table-body');
+            tbody.innerHTML = '';
+            
+            // 显示最近30天数据
+            const recentData = inventoryData.slice(-30).reverse();
+            recentData.forEach(item => {
+                const row = tbody.insertRow();
+                row.innerHTML = `
+                    <td>${item.date}</td>
+                    <td>${item.startStock}</td>
+                    <td>${item.sales}</td>
+                    <td>${item.reorder || '-'}</td>
+                    <td>${item.delivery || '-'}</td>
+                    <td>${item.endStock}</td>
+                    <td>${item.inTransit || '-'}</td>
+                    <td>${item.holdingCost || 0} <span class="small text-muted">(按平均库存)</span></td>
+                    <td>${item.orderCost || 0}</td>
+                    <td><span class="${item.status === '需要订货' ? 'status-danger' : 'status-normal'}">
+                        ${item.status}
+                    </span></td>
+                `;
+            });
+        }
+        
+        // 更新策略参数
+        async function updateStrategy() {
+            const newInitialStock = parseInt(document.getElementById('initial-stock').value);
+            const newS = parseInt(document.getElementById('s-param').value);
+            const newSParam = parseInt(document.getElementById('S-param').value);
+            const newLeadTime = parseInt(document.getElementById('lead-time').value);
+            const newHoldingCostRate = parseFloat(document.getElementById('holding-cost-rate').value);
+            const newOrderCost = parseFloat(document.getElementById('order-cost').value);
+            const newShortageCost = parseFloat(document.getElementById('shortage-cost').value); // 新增缺货成本
+            
+            if (newS >= newSParam) {
+                showError('错误：订货点(s)必须小于订货至水平(S)');
+                return;
+            }
+            
+            if (newInitialStock <= 0) {
+                showError('错误：初始库存必须大于0');
+                return;
+            }
+            
+            if (newLeadTime < 0) {
+                showError('错误：订货提前期不能为负数');
+                return;
+            }
+            
+            if (newHoldingCostRate < 0) {
+                showError('错误：库存维持成本不能为负数');
+                return;
+            }
+            
+            if (newOrderCost < 0) {
+                showError('错误：订货成本不能为负数');
+                return;
+            }
+            
+            if (newShortageCost < 0) {
+                showError('错误：缺货成本不能为负数');
+                return;
+            }
+            
+            // 禁用按钮防止重复点击
+            const btn = document.getElementById('update-btn');
+            btn.disabled = true;
+            btn.textContent = '计算中...';
+            
+            try {
+                await loadInventoryData();
+                // 移除提醒框
+                // alert('策略参数已更新！');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '应用参数';
+            }
+        }
+        
+        // 计算EOQ参数并应用
+        async function calculateEOQParams() {
+            try {
+                // 禁用按钮防止重复点击
+                const btn = document.getElementById('auto-eoq-btn');
+                btn.disabled = true;
+                btn.textContent = '计算中...';
+                
+                // 获取当前参数
+                const initialStock = parseInt(document.getElementById('initial-stock').value);
+                const holdingCostRate = parseFloat(document.getElementById('holding-cost-rate').value);
+                const orderCost = parseFloat(document.getElementById('order-cost').value);
+                const leadTime = parseInt(document.getElementById('lead-time').value);
+                
+                // 计算年需求量 (根据销售数据)
+                let annualDemand = 0;
+                if (inventoryData && inventoryData.length > 0) {
+                    // 计算平均每日销量
+                    const totalSales = inventoryData.reduce((sum, item) => sum + item.sales, 0);
+                    const avgDailySales = totalSales / inventoryData.length;
+                    
+                    // 年需求量 = 平均每日销量 * 365
+                    annualDemand = avgDailySales * 365;
+                } else {
+                    // 如果没有数据，使用默认值
+                    annualDemand = 36500; // 默认每天100件
+                }
+                
+                // 使用EOQ公式计算经济订货批量
+                // EOQ = sqrt(2 * 年需求量 * 订货成本 / 库存维持成本)
+                // 注意：这里使用的holdingCostRate是每天每件的库存维持成本
+                // 转换为年度库存维持成本率 = 每天成本 * 365天
+                const annualHoldingCostRate = holdingCostRate * 365;
+                const eoq = Math.round(Math.sqrt((2 * annualDemand * orderCost) / annualHoldingCostRate));
+                
+                // 计算安全库存 - 使用预计提前期需求量作为安全库存基准
+                const avgDailySales = annualDemand / 365;
+                
+                // 安全库存 = 提前期内的预期需求 * 安全系数(这里使用1.1)
+                const safetyStock = Math.round(leadTime * avgDailySales * 1.1);
+                
+                // 重新计算s和S参数
+                // s = 安全库存
+                // S = s + EOQ (使用经济订货批量作为订货量)
+                const sParam = Math.max(20, safetyStock);
+                const SParam = sParam + eoq;
+                
+                console.log("计算的EOQ参数:", {
+                    annualDemand,
+                    avgDailySales,
+                    annualHoldingCostRate,
+                    eoq,
+                    safetyStock,
+                    sParam,
+                    SParam
+                });
+                
+                // 更新界面显示
+                document.getElementById('s-param').value = sParam;
+                document.getElementById('S-param').value = SParam;
+                
+                // 同步到CSV
+                await syncParamToCSV('s_param', sParam);
+                await syncParamToCSV('S_param', SParam);
+                
+                // 提示用户参数已更新
+                const syncStatus = document.getElementById('sync-status');
+                syncStatus.textContent = "已根据EOQ模型设置最优参数 ✓";
+                syncStatus.style.color = "#28a745";
+                syncStatus.style.display = "block";
+                
+                // 3秒后隐藏消息
+                setTimeout(() => {
+                    syncStatus.style.display = "none";
+                }, 3000);
+                
+                // 重新加载数据
+                await loadInventoryData();
+                
+            } catch (error) {
+                console.error('计算EOQ参数时出错:', error);
+                
+                // 显示错误消息
+                const syncStatus = document.getElementById('sync-status');
+                syncStatus.textContent = "计算EOQ参数失败: " + error.message;
+                syncStatus.style.color = "#dc3545";
+                syncStatus.style.display = "block";
+            } finally {
+                // 恢复按钮状态
+                const btn = document.getElementById('auto-eoq-btn');
+                btn.disabled = false;
+                btn.textContent = '自动设置(EOQ)';
+            }
+        }
+        
+        // 显示加载状态
+        function showLoading(show) {
+            document.getElementById('loading').style.display = show ? 'block' : 'none';
+            document.getElementById('error-message').style.display = 'none';
+        }
+        
+        // 显示错误信息
+        function showError(message) {
+            document.getElementById('error-message').textContent = message;
+            document.getElementById('error-message').style.display = 'block';
+            document.getElementById('loading').style.display = 'none';
+        }
+        
+        // 刷新数据
+        function refreshData() {
+            loadInventoryData();
+        }
+    </script>
+</body>
+</html>
