@@ -1,3 +1,10 @@
+"""WarehousePanel 后端入口。
+
+基于 Flask 提供仓库库存管理页面与 JSON API：
+- 四种补货策略模拟：(s, S)、(Q, r)、动态规划(DP)、和声搜索(HS)
+- 策略计算结果写入 sales_data*.csv，策略参数持久化到 parameters.csv
+- 所有页面与接口均在此文件中注册
+"""
 from flask import Flask, render_template, jsonify, request, abort
 import datetime
 import random
@@ -12,8 +19,10 @@ sys.stderr.reconfigure(encoding='utf-8')
 if sys.platform.startswith('win'):
     locale.setlocale(locale.LC_ALL, 'chs')
     
+# Flask 应用实例
 app = Flask(__name__)
 
+# 默认销量数据文件，格式：date,sales
 DATA_FILE = 'sales_data.csv'
 
 def load_sales_data(file_path=None):
@@ -30,7 +39,12 @@ def load_sales_data(file_path=None):
     return sales_data
 
 def calculate_ss_strategy(initial_stock=1500, s_param=500, S_param=2000, lead_time=3, data_file=None, holding_cost_rate=0.5, order_cost=50.0, shortage_cost=50.0):
-    """计算(s,S)策略的库存数据"""
+    """计算(s,S)策略的库存数据
+
+    逐日模拟：在途订单先到货 -> 扣减销量（不足部分记缺货）-> 期末库存 <= s 且无在途订单时
+    下单补到 S，订单经 lead_time 天后到达。
+    每日成本 = 平均库存 × 持有成本率 + 订货成本 + 缺货量 × 缺货成本。
+    """
     sales_data = load_sales_data(data_file)
     inventory_data = []
     current_stock = initial_stock
@@ -111,7 +125,10 @@ def calculate_ss_strategy(initial_stock=1500, s_param=500, S_param=2000, lead_ti
     return inventory_data
 
 def calculate_qr_strategy(initial_stock=1000, Q_param=500, r_param=200, lead_time=3, data_file=None, holding_cost_rate=0.5, order_cost=50.0, shortage_cost=50.0):
-    """计算(Q,r)策略的库存数据"""
+    """计算(Q,r)策略的库存数据
+
+    与 (s,S) 策略的区别：期末库存 <= r 且无在途订单时，固定订货 Q 件。
+    """
     sales_data = load_sales_data(data_file)
     inventory_data = []
     current_stock = initial_stock
@@ -192,7 +209,11 @@ def calculate_qr_strategy(initial_stock=1000, Q_param=500, r_param=200, lead_tim
     return inventory_data
 
 def calculate_dp_strategy(initial_stock=800, max_stock=1000, min_stock=200, lead_time=3, data_file=None, holding_cost_rate=0.5, order_cost=50.0, shortage_cost=50.0):
-    """计算动态规划策略的库存数据"""
+    """计算动态规划策略的库存数据
+
+    这里为简化实现：期末库存 <= min_stock 且无在途订单时，补货到 max_stock。
+    完整的季节性和声搜索等优化逻辑见 modsalesDP.py / modsalesHM.py。
+    """
     sales_data = load_sales_data(data_file)
     inventory_data = []
     current_stock = initial_stock
@@ -280,6 +301,7 @@ def calculate_dp_strategy(initial_stock=800, max_stock=1000, min_stock=200, lead
     
     return inventory_data
 
+# ==================== CSV 读写与参数持久化辅助函数 ====================
 def save_strategy_data(inventory_data, strategy_type):
     """将库存策略数据保存到CSV文件中
     
@@ -514,6 +536,8 @@ def save_parameter_to_csv(strategy_type, param_name, param_value):
         }
         
         # 读取现有参数
+        # 注意：此处文件名写作 parameterS.csv（大写 S），与仓库中的 parameters.csv 大小写不一致；
+        # Windows 下两者等价，Linux 下会找不到原文件并新建一份，修改时需留意
         params = {}
         if os.path.exists('parameterS.csv'):
             with open('parameterS.csv', mode='r', newline='', encoding='utf-8') as f:
@@ -545,9 +569,13 @@ def save_parameter_to_csv(strategy_type, param_name, param_value):
         print(f"保存参数到CSV文件时出错: {e}")
         return False
 
+# ==================== API 路由 ====================
 @app.route('/api/inventory-strategy')
 def api_inventory_strategy():
-    """返回库存策略计算结果 (支持 s,S 策略、Q,r 策略和动态规划策略)"""
+    """返回库存策略计算结果 (支持 s,S 策略、Q,r 策略和动态规划策略)
+
+    strategy_type 取 ss / qr / dp，计算完成后会把逐日明细覆盖写入对应 CSV。
+    """
     # 获取通用参数
     strategy_type = request.args.get('strategy_type', 'ss')  # 默认为 s,S 策略
     data_file = request.args.get('data_file')  # 数据文件，可选
@@ -695,6 +723,7 @@ def api_inventory_strategy():
     except Exception as e:
         return jsonify({'error': str(e)})
 
+# ==================== 页面路由 ====================
 @app.route('/')
 @app.route('/index')
 def index():
@@ -755,6 +784,8 @@ def kucunQr():
             save_strategy_data(inventory_data, 'qr')
             # 重新加载保存的数据
             strategy_data = load_strategy_data('qr')
+            # 备注：上面已按 CSV 初始库存算过一次并落盘，下面又用默认参数重算并覆盖；
+            # 属于历史遗留逻辑，为保持页面结果与旧版本一致而保留
             # 使用默认参数计算(Q,r)策略数据
             inventory_data = calculate_qr_strategy()
             save_strategy_data(inventory_data, 'qr')
@@ -1317,5 +1348,7 @@ def api_calculate_harmony_search():
         })
 
 if __name__ == '__main__':
+    # 开发模式启动：默认监听 127.0.0.1:5000；debug=True 会开启自动重载与调试器
+    # 若需对外提供服务，请改用生产级 WSGI 服务器并关闭 debug
     app.run(debug=True)
 
